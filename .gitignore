@@ -1,0 +1,68 @@
+# ============================================================
+# Distributed Workflow Execution Platform — .gitignore
+# ============================================================
+
+# ----- Python -----
+*.py[cod]
+*$py.class
+__pycache__/
+*.pyo
+*.pyd
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+wheels/
+pip-wheel-metadata/
+MANIFEST
+
+# ----- Virtual environments -----
+.venv/
+venv/
+env/
+ENV/
+.env.local
+.env.*.local
+
+# ----- Environment / secrets -----
+# .env is committed as a template (no real secrets inside)
+# If you add real secrets, add a .env.secret or use a secrets manager
+.env.production
+.env.staging
+*.pem
+*.key
+*.p12
+secrets/
+
+# ----- Testing / coverage -----
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+*.db          # SQLite test databases
+test_*.db
+
+# ----- IDEs -----
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# ----- Docker -----
+# Don't ignore docker-compose overrides if you use them
+docker-compose.override.yml
+
+# ----- Logs -----
+logs/*.log
+*.log
+
+# ----- Misc -----
+*.bak
+*.tmp
+.mypy_cache/
+.ruff_cache/

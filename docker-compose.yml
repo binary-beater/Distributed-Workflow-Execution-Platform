@@ -1,0 +1,131 @@
+version: "3.9"
+
+# ============================================================
+# Distributed Workflow Execution Platform
+# ============================================================
+# Services:
+#   postgres  — metadata store
+#   redis     — message broker + result backend
+#   api       — FastAPI application
+#   worker    — Celery worker (scalable: docker compose up --scale worker=N)
+#   flower    — Celery monitoring dashboard
+# ============================================================
+
+services:
+
+  # ----------------------------------------------------------
+  # PostgreSQL — task metadata store
+  # ----------------------------------------------------------
+  postgres:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-workflow_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-workflow_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-workflow_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-workflow_user} -d ${POSTGRES_DB:-workflow_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ----------------------------------------------------------
+  # Redis — Celery broker and result backend
+  # ----------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ----------------------------------------------------------
+  # FastAPI — REST API layer
+  # ----------------------------------------------------------
+  api:
+    build:
+      context: ./project
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    volumes:
+      - ./project:/usr/src/app
+    ports:
+      - "${API_PORT:-8000}:8000"
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-postgresql://workflow_user:workflow_pass@postgres:5432/workflow_db}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      - CELERY_BROKER_URL=${CELERY_BROKER_URL:-redis://redis:6379/0}
+      - CELERY_RESULT_BACKEND=${CELERY_RESULT_BACKEND:-redis://redis:6379/0}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ----------------------------------------------------------
+  # Celery Worker — distributed task executor
+  # Scale with: docker compose up --scale worker=3
+  # ----------------------------------------------------------
+  worker:
+    build:
+      context: ./project
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: >
+      celery -A app.workers.celery_app.celery_app worker
+      --loglevel=info
+      --concurrency=${WORKER_CONCURRENCY:-4}
+      --queues=high,medium,low
+      --logfile=logs/celery.log
+    volumes:
+      - ./project:/usr/src/app
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-postgresql://workflow_user:workflow_pass@postgres:5432/workflow_db}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      - CELERY_BROKER_URL=${CELERY_BROKER_URL:-redis://redis:6379/0}
+      - CELERY_RESULT_BACKEND=${CELERY_RESULT_BACKEND:-redis://redis:6379/0}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ----------------------------------------------------------
+  # Flower — Celery monitoring dashboard
+  # Access at http://localhost:5555
+  # ----------------------------------------------------------
+  flower:
+    build:
+      context: ./project
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: >
+      celery -A app.workers.celery_app.celery_app flower
+      --port=5555
+      --broker=${CELERY_BROKER_URL:-redis://redis:6379/0}
+    ports:
+      - "${FLOWER_PORT:-5555}:5555"
+    env_file:
+      - .env
+    environment:
+      - CELERY_BROKER_URL=${CELERY_BROKER_URL:-redis://redis:6379/0}
+      - CELERY_RESULT_BACKEND=${CELERY_RESULT_BACKEND:-redis://redis:6379/0}
+    depends_on:
+      - redis
+      - worker
+
+volumes:
+  postgres_data:
