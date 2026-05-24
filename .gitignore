@@ -24,6 +24,7 @@ env/
 ENV/
 .env.local
 .env.*.local
+.env
 
 # ----- Environment / secrets -----
 # .env is committed as a template (no real secrets inside)
